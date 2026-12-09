@@ -24,7 +24,10 @@ class PreinputTests(unittest.TestCase):
   self.assertFalse(recovery.eligible({},'x'))
   d=self.marker('x');del d['upload_events'];self.assertFalse(recovery.eligible(d,'x'))
   d=self.marker('x');d['upload_events']=[{'command':'INIT'}];self.assertFalse(recovery.eligible(d,'x'))
-  d=self.marker('douyin');d['video_source']={};self.assertFalse(recovery.eligible(d,'douyin'))
+  d=self.marker('douyin');d['video_upload_events']=[{'command':'INIT'}];self.assertFalse(recovery.eligible(d,'douyin'))
+  d=self.marker('douyin');d['video_source']={};self.assertTrue(recovery.eligible(d,'douyin'))
+  d=self.marker('douyin');d.update(state='attempted',video_source={'size':1});self.assertTrue(recovery.eligible(d,'douyin'))
+  d=self.marker('douyin');d.update(state='attempted',video_source={'size':1},video_upload_events=[{'command':'INIT'}]);self.assertFalse(recovery.eligible(d,'douyin'))
  def test_original_weibo_local_page_and_no_file_required(self):
   page=MagicMock();page.url='about:blank';page.locator.return_value.evaluate_all.return_value=True
   recovery.prove(page,self.marker('weibo'),'weibo')

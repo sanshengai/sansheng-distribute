@@ -94,6 +94,9 @@ def default_options(page):
             or sum(v==dict(checked=False,on='true',off='false') for v in rest)!=2
             or sum(v==dict(checked=True,on='1',off='0') for v in rest)!=1):
         raise PublishError('微博视频分类、关联或剪辑设置不在已核对范围；不改变作者选项')
+    if not ai:
+        # 2026-11-10：横屏等页面已无该开关；不存在即视为关闭（未改变作者选项），记日志
+        import sys;print('[weibo] 「开启AI高光片段」开关不存在，视为关闭',file=sys.stderr)
     return rest+([dict(ai_highlight=False)] if ai else [])
 
 

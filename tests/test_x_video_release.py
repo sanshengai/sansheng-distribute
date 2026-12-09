@@ -1,5 +1,5 @@
 """X video: upload ran but receipts incomplete (executor stopped waiting), never filled or sent
--> author-confirmed release then one fresh upload (2026-11-02 S4E02)."""
+-> author-confirmed release then one fresh upload."""
 import contextlib,sys,unittest
 from pathlib import Path
 from unittest.mock import MagicMock,patch
@@ -39,7 +39,7 @@ class XRelease(unittest.TestCase):
   self.assertFalse(self.t.marker.exists());self.assertTrue(list(self.t.marker.parent.glob('*.released-*')))
  def test_window_with_text_or_elsewhere_refuses(self):
   self.assertEqual(self.t.confirm(),0)
-  for pg in (self.page('https://x.com/compose/post','「初馨」'),self.page('https://x.com/home')):
+  for pg in (self.page('https://x.com/compose/post','「示例系列」'),self.page('https://x.com/home')):
    with self.assertRaises(PublishError):self.rec('verify',[pg])
  def test_only_unfilled_unsent_uploads(self):
   s=self.t.saved

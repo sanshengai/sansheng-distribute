@@ -15,6 +15,7 @@ from urllib.request import urlopen
 
 from environment import load_profile
 from publish_core import PublishError
+from chrome_background_guard import keep_chrome_in_background
 
 ORIGINS = {
     'x': {'https://x.com'}, 'weibo': {'https://weibo.com', 'https://www.weibo.com'},
@@ -94,15 +95,18 @@ def profile_lease(browser, *, directory=None, timeout=120):
 def connect(profile, *, writing=False):
     url, browser = browser_config(profile)
     try:
-        from playwright.sync_api import sync_playwright
+        from cdp_driver import sync_playwright, ensure_available  # SANSHENG_CDP_DRIVER=patchright 切干净连接；默认原 Playwright
+        ensure_available()
     except ImportError as exc:
         raise PublishError('浏览器依赖未准备；使用 setup.py --prepare-runtime') from exc
     lease = profile_lease(browser) if writing else contextlib.nullcontext()
-    with lease, sync_playwright() as pw:
+    with lease, keep_chrome_in_background(url), sync_playwright() as pw:
         # Only the validated loopback endpoint and dedicated profile are supported.
         # Playwright 1.62 otherwise treats CDP as remote and refuses files >50MB.
         connection = pw.chromium.connect_over_cdp(url, timeout=15000, no_defaults=True, is_local=True)
         assert_profile(connection.new_browser_cdp_session(), browser)
+        # Do not hide or show Chrome here. Open pages with createTarget
+        # background=true focus=false only.
         # Stop only our Playwright driver on exit; never close/restart the user's Chrome.
         yield connection
 
@@ -116,6 +120,12 @@ def _owned_page(anchor, params, *, retain=False):
     try:
         info = session.send('Target.getTargetInfo')['targetInfo']
         params = dict(params)
+        # macOS: omitting focus, or passing newWindow=True / background=False,
+        # lets Chrome raise the app. Always create an unfocused background target.
+        # Never new_page(), activateTarget, bring_to_front, or json/activate.
+        params['focus'] = False
+        params['background'] = True
+        params.pop('newWindow', None)
         if info.get('browserContextId'):
             params['browserContextId'] = info['browserContextId']
         with context.expect_page(timeout=10000) as created:
@@ -130,6 +140,14 @@ def _owned_page(anchor, params, *, retain=False):
             # An unrelated concurrent popup is not ours to close or navigate.
             raise PublishError('后台身份页身份不符；不操作其他标签页')
         owned = candidate
+        try:
+            focus = context.new_cdp_session(owned)
+            try:
+                focus.send('Emulation.setFocusEmulationEnabled', {'enabled': True})
+            finally:
+                focus.detach()
+        except Exception:
+            pass
         yield owned
     finally:
         try:
@@ -144,17 +162,20 @@ def _owned_page(anchor, params, *, retain=False):
 @contextlib.contextmanager
 def background_tab(anchor):
     """Create an owned identity tab without activating Chrome or another tab."""
-    with _owned_page(anchor,dict(url='about:blank',background=True)) as page:
+    with _owned_page(anchor,dict(url='about:blank',background=True,focus=False)) as page:
         yield page
 
 
 @contextlib.contextmanager
 def background_window(anchor, *, cdp_url, retain=False):
-    """Owned active tab in a separate no-focus window for native media work.
+    """Owned background tab for native media work; never a new foreground window.
 
-    Older Chrome builds can ignore unknown protocol parameters. Require the
-    actual local protocol's explicit focus option before creating the window;
-    never fall back to a focused window or change an existing visible tab.
+    newWindow=True + background=False can raise macOS Chrome to the foreground
+    when the resident tab is gone. Open a background, unfocused target in the
+    existing window instead, and emulate page focus for file/media input. Older
+    Chrome builds can ignore unknown protocol parameters -- require the explicit
+    focus option first; never fall back to a focused window or change an existing
+    visible tab.
     """
     try:
         with urlopen(endpoint(cdp_url)+'/json/protocol',timeout=5) as response:
@@ -173,7 +194,7 @@ def background_window(anchor, *, cdp_url, retain=False):
     # only a verified task-owned empty editor can later be cleaned up.
     if type(retain) is not bool:
         raise PublishError('窗口保留选项须为布尔值')
-    with _owned_page(anchor,dict(url='about:blank',newWindow=True,background=False,focus=False),retain=retain) as page:
+    with _owned_page(anchor,dict(url='about:blank',background=True,focus=False),retain=retain) as page:
         yield page
 
 
@@ -325,6 +346,9 @@ def click_background(page, node, *, before_input=None):
         raise PublishError('后台点击目标尚未稳定；不点击或切到前台重试')
     if before_input is not None:
         before_input()
+    from cdp_driver import human_input, human_move
+    if human_input():
+        human_move(page, second['x'], second['y'])
     page.mouse.click(second['x'],second['y'])
 
 

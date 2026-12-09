@@ -75,6 +75,16 @@ python3 scripts/publish.py --profile /path/profile.json recover-weibo KEY --remo
 
 `before_native_selection` 且上传事件为空时，`resume` 走已有首次选片前恢复（原窗口为空即记未提交）。执行端已加固：上传前 ffprobe 解码检查、等待期间定时原生画面捕获、执行期间 caffeinate（随进程退出）。若仍复现，不连续重试；先确认屏幕点亮、未锁定再试一次。
 
+## X 已填稿已上传未发送、原窗口丢失：作者确认释放
+
+X 视频已完整上传并填入编辑器（`state=filled`，有 `native_video` / `cloud_video` / `publication_media`，已记录 `dwell_seconds`），且没有发送检查点（无 `submission_attempted_at`、`native_input_checkpointed_at`、受理或回执），但原 `/compose/post` 窗口已丢失（例如 TargetClosedError 后专用 Chrome 重启）。默认 `resume` 仍走 `recover_uploaded_unsent`，必须核对并复用原编辑器，不会自动释放。仅在显式调用时生效：
+
+1. 先对该账号做一次新的只读时间线核对，写成 JSON：`observed_at`（带时区）、`account_identity`、`query`、`matches`（必须为空）、`evidence_path`。有匹配则停止，不释放、不重发。
+2. `python3 scripts/confirm_unsubmitted.py --state-dir <账本> --key <任务key> --statement '<作者原话与时间>' --confirmed-at <ISO> --listing <时间线JSON>`。只写确认文件，不改账本。
+3. `python3 scripts/publish.py --profile <profile> resume <manifest> --target <target_id>` 只读核对：原窗口必须已不在；确认文件与时间线 `matches=[]` 必须成立。记 `not_submitted`（`absence_scope=author_confirmed_filled_uploaded_window_lost_unsent`），把时间线证据写入尝试记录，账本回到 `prepared` 并释放账号锁。之后 `run` 归档原尝试（`.released-*`）并在新窗口上传一次。
+
+原窗口仍在时应走默认 `resume` 复用原稿，此路径会拒绝。已有发送检查点、远端 ID、时间线有匹配或未写确认文件都会拒绝。默认行为不变。
+
 ## 抖音首次上传前尝试：原窗口已丢失时的作者确认
 
 `browser_preinput` 正常要求原自建窗口仍在，才能证明未选文件。若窗口已被关闭，而尝试记录仍是 `owned_window_opened`、`phase=upload`、`video=None`、上传事件为空且无任何发送痕迹，可由作者书面确认未提交：
@@ -149,21 +159,21 @@ python3 scripts/publish.py --profile /path/profile.json recover-weibo KEY --remo
 
 ## 抖音封面保存后读回「未改变或发生额外裁切」（cover_*_readback）
 
-2026-11-01 S4E02：封面弹窗保存后，读回在预览图仍是保存前的图片时就开始核对，于是报错；当时还没有点发布。已修：读回会等预览 src 与保存前不同、并且已加载后，再按 within() 容差核对尺寸；超时报「抖音封面保存后预览未更新」。
+2026-11：封面弹窗保存后，读回在预览图仍是保存前的图片时就开始核对，于是报错；当时还没有点发布。已修：读回会等预览 src 与保存前不同、并且已加载后，再按 within() 容差核对尺寸；超时报「抖音封面保存后预览未更新」。
 恢复：先只读查看原窗口里的封面（竖封面 3:4 约 1078×1440，在容差内）和作品列表（没有该集）。然后按作者授权依次执行：`confirm_unsubmitted.py`（不加 --release，记录原话、时间和列表核对）→ `resume`（应为 prepared）→ `run`。run 只重读已保存的封面（readback_only），不重传视频、不重开封面弹窗，再按 SANSHENG_DOUYIN_DWELL 停留后点一次发布。
 
 
-## 微博视频：选片后执行器退出、未填写未发送（2026-11-01 S4E07）
+## 微博视频：选片后执行器退出、未填写未发送
 
 根因：微博把视频分块分流到区域上传主机（upbj.video.weibocdn.com），旧捕获只认 up.video.weibocdn.com，分块回执缺失 → 云端回执判不完整 → 停在 `selected_once`。已修主机白名单。
 遗留尝试处理：只读核对原窗口（仍在 /upload/channel、标题为空）和主页（无该集）→ `confirm_unsubmitted.py --state-dir … --key … --statement … --confirmed-at … --listing …` → `resume`（not_submitted，账本回 prepared）→ `run`（关闭原窗口、归档 `.released-*`、新上传一次）。有任何填写（native_video/cover/字段）或发送痕迹一律拒绝。
 
 ## 抖音后台标签超时（upload / fields 阶段 TimeoutError，未点发布）
 
-S4E03 是播放器就绪等待超时，S4E08 是账号核对的临时首页标签超时。两次的根因相同：后台标签没有持有焦点模拟，被 Chrome 节流。已修：上传前先 ensure 焦点，就绪等待分段并在段间重新确认焦点（wait_player_ready）；账号核对的临时标签也先 hold，等待放宽到 30 秒。
+播放器就绪等待超时与账号核对的临时首页标签超时，根因相同：后台标签没有持有焦点模拟，被 Chrome 节流。已修：上传前先 ensure 焦点，就绪等待分段并在段间重新确认焦点（wait_player_ready）；账号核对的临时标签也先 hold，等待放宽到 30 秒。
 恢复：先只读核对 submission_attempted_at 为空、作品列表里没有该集。若原生上传回执完整（vid、大小、宽高、时长与源一致），执行 `confirm_unsubmitted.py`（不加 --release）→ `resume`（应为 prepared）→ `run`，在原窗口续填，不重传。只有作者选择释放时才加 --release，并且只关闭该集自己的旧编辑标签。
 
-## 视频号：未知提交无作品 ID（2026-11-02，S3E08）
+## 视频号：未知提交无作品 ID
 
 条件：账本 `submission_unknown`、无远端 ID；执行标记或补完记录显示曾经点击发表（有原生 post_create 成功回执），或需要证明从未发表。
 1. 只读打开视频号助手作品管理列表，按封存标题找候选；同标题多条或不同 ID 即停止，不猜。
@@ -179,17 +189,17 @@ S4E03 是播放器就绪等待超时，S4E08 是账号核对的临时首页标�
 
 上传后 videos.list 空 items 或处理中元数据未落定，适配器返回 pending 而不是失败；稍后 `resume` 再读回。处理完成后字段仍不符才是真错误；频道不符直接报错。不要因 pending 重发。
 
-## 抖音「后台窗口未进入可见/聚焦模拟」（2026-11-03 S5E02，upload 阶段、未选文件）
+## 抖音「后台窗口未进入可见/聚焦模拟」（upload 阶段、未选文件）
 
 根因：`douyin_focus.ensure` 只检查一次，且按 id(page) 缓存的 CDP 会话可能建于跨域导航/渲染进程切换之前，已失效却不会重建，于是直接停。已修：与 X `ensure_focus` 相同，校验失败即 detach 并重建会话、等待后重试（默认 4 次，有界、逐次记录），从不前置窗口。恢复：尝试记录为 `attempted/phase=upload/video=None`、上传事件为空、无发送字段时，按「抖音首次上传前尝试」走作者确认 → `resume`（prepared）→ `run`。
 
-## 视频号：接力从未回应的结果未知任务（作者确认释放，2026-11-04 S5E06）
+## 视频号：接力从未回应的结果未知任务（作者确认释放）
 
 现象：`run` 起执行接力后，driver 在打开发表页时断网（ERR_INTERNET_DISCONNECTED），接力超时关闭（`status=closed, action=execute`），账本停在 `submission_unknown`、无远端 ID。普通 `resume` 只能走 `recover-wechat_channels` 认领候选作品，无法证明未提交。
 条件全部满足才释放：接力目录只有 `task.json`/`lease.lock`（无回应、无回执）；请求目录除 `.json/.social.json/.agent` 外无痕迹；账本事件只有空 `submission_unknown`；同账号只读作品列表 `matches=[]`；作者书面确认（原话、带时区时间）。
 步骤：只读列表核对 → `python3 scripts/channels_unsubmitted.py --state-dir … --key … --identity <视频号ID> --statement … --confirmed-at … --listing …` → `publish.py resume`（记 not_submitted，账本回 prepared）→ `run` 正常执行一次。确认后接力记录再有任何变化即拒绝。
 
-## 抖音封面读回取到过渡图（2026-11-04 S6E02）
+## 抖音封面读回取到过渡图
 
 现象：封面弹窗保存后，读回报「未改变或发生额外裁切」；事后同一窗口里竖封面已是 1078×1440（在容差内），未点发布。
 根因：保存后预览先显示过渡图，最终转码图稍后才替换；旧代码在预览 src 一变就只读一次。已修：读回在 `READBACK_SETTLE_SECONDS`（20s）内反复读取，直到最终图对象变化且尺寸在容差内；超时报错并带上读回尺寸。
@@ -199,7 +209,7 @@ S4E03 是播放器就绪等待超时，S4E08 是账号核对的临时首页标�
 
 合集 POST 报错后组件记为 unknown 并占账号锁。`publish.py youtube-component-release <组件key>` 先只读核对；仅当读回证明视频不在该合集（absent）时记 not_submitted、回到 prepared、撤销组件授权并释放账号锁；已在合集则记 verified；无法证明则保持 unknown。释放后须重新 authorize 再 run。合集位置不得超过当前条目数（空列表先加第 0 位）。视频 ID 以 `-` 开头时命令行写 `--video-id=<ID>`。
 
-## 抖音封面读回中断后预览过期：作者选择释放（2026-11-05 S6E02）
+## 抖音封面读回中断后预览过期：作者选择释放
 
 原窗口停在 cover_*_readback、从未发送，但隔夜后预览签名过期（video readyState=0、error=4），同窗续跑核对无法绑定视频。作者书面同意关窗重传时：只读列表无匹配 → `confirm_unsubmitted.py --release` → `resume`（not_submitted）→ `run`（关闭原窗口、归档 `.released-*`、新上传一次）。有任何发送痕迹、schedule 或已点击记录一律拒绝。
 
@@ -212,3 +222,8 @@ S4E03 是播放器就绪等待超时，S4E08 是账号核对的临时首页标�
 
 现象：上传请求 `containsSyntheticMedia=true`，`videos.list` 仍返回 null（`videos.update` 写入 200 后也一样），verify 报「合成媒体声明未读回」，任务停在 pending。
 处理：观察者在作者专用 Chrome 已登录的 YouTube Studio 打开该视频「详细信息 → 显示更多 → AI 使用情况」，只读确认单选 `VIDEO_HAS_ALTERED_CONTENT_YES` 已选中（未选中则只改这一项并保存，刷新再读），在请求目录写 `<key>.json.synthetic-studio.json`：`source=youtube_studio`、`video_id`、`altered_content=yes`、`radio`、`observed_at`（可附截图摘要）。之后只读 `resume`。文件须绑定同一视频 ID；声明「否」的路线不受影响，接口读回 true 仍直接通过。
+注意：该错误既可能出现在首次 `run`，也可能在 `run` 先返回 pending、随后的 `resume` 轮询里才出现；批量脚本的 Studio 取证钩子须同时覆盖这两条路径（只读一次，读到「是」才写文件并 resume，读到「否」或读不到仍停），否则会把已发出的视频误报为未发出。
+
+## YouTube 会话创建前未提交释放
+- 新增 `scripts/youtube_confirm_unsubmitted.py`：YouTube 任务 `submission_unknown`、无 `remote_id`、检查点 `phase=initiating`（无 `session_url`/`video_id`）或在写检查点之前即中断时，记录作者确认 + 只读频道上传列表核对（`matches=[]`）；无检查点时配合 `--binding-digest` 绑定当前请求摘要。
+- `youtube_adapter.py` verify 新增 `unsubmitted_release`：当场重读频道上传列表（含私享/不公开，仅取标题字段防大响应中断），无同名作品才写证据 `<key>.youtube-unsubmitted.evidence-<ts>.json`，归档检查点/素材快照/确认文件（`.released-<ts>`），返回 `not_submitted` → 账本退回 `prepared`；有同名或检查点已进入会话即拒绝。确认文件一次性。

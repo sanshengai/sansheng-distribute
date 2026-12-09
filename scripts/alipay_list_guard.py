@@ -19,13 +19,14 @@ EXIT={CLEAR:0,SUPERSEDED:0,DUPLICATE:2,UNVERIFIABLE:5}
 FIELDS=('contentId','title','state','sendTime','duration','imageUrl','permissionLevel','transcodeFailed',
         'auditReason','qualityAuditReason','secAuditReason','showQualityAuditAppealEntrance')
 
-def title_key(ep,match=None):
-    """同名判定子串。默认《初馨》「「初馨」S6E01｜」；其他系列（如《上下五千年 | 第 1 集：盘古开天》）
-    传 match 显式给出能唯一识别该集的标题子串，不再套用初馨季集号格式。"""
+def title_key(ep,match=None,series_prefix=None):
+    """同名判定子串。未传 match 时默认使用 `f'{prefix}{ep}｜'`（prefix 可由参数或环境变量
+    SANSHENG_ALIPAY_SERIES_PREFIX 指定，默认空串）；其他自定义格式传 match 显式给出唯一标题子串。"""
     if match is not None:
         if not str(match).strip():raise ValueError('match 不能为空')
         return str(match)
-    return f'「初馨」{ep}｜'
+    prefix = os.environ.get('SANSHENG_ALIPAY_SERIES_PREFIX', '') if series_prefix is None else str(series_prefix)
+    return f'{prefix}{ep}｜'
 
 def _items(responses):
     seen={};totals=[];errors=[]
@@ -118,7 +119,7 @@ def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__.split('\n')[0]);s=a.add_subparsers(dest='cmd',required=True)
     c=s.add_parser('create-resend');[c.add_argument(x,required=True) for x in ('--ledger','--ep','--video','--cover','--title','--description','--revision')]
     c.add_argument('--supersedes',action='append',required=True)
-    e=s.add_parser('evaluate');e.add_argument('observation');e.add_argument('--ep',required=True);e.add_argument('--supersedes',action='append',default=[]);e.add_argument('--expected-new',type=int,default=0);e.add_argument('--match',default=None,help='非初馨系列：能唯一识别该集的标题子串')
+    e=s.add_parser('evaluate');e.add_argument('observation');e.add_argument('--ep',required=True);e.add_argument('--supersedes',action='append',default=[]);e.add_argument('--expected-new',type=int,default=0);e.add_argument('--match',default=None,help='自定义系列格式：能唯一识别该集的标题子串')
     n=a.parse_args(argv)
     if n.cmd=='create-resend':
         try:print(json.dumps(create_resend(n.ledger,n.ep,n.video,n.cover,n.title,n.description,n.supersedes,n.revision),ensure_ascii=False));return 0

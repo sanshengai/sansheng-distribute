@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import browser_engine as engine
 import x_post
+import x_compose_ready
 import x_publish_browser as publisher
 from publish_core import PublishError, Store, read_json, run, validate, write_json
 from test_browser_engine import Page
@@ -211,6 +212,8 @@ class XPublicationTests(unittest.TestCase):
             observation['accepted_id']=read_json(engine.marker_path(self.request)).get('accepted',{}).get('remote_id')
             if self.send_mode=='lost_click_reply':raise RuntimeError('native reply lost')
         patch.object(publisher,'click_background',side_effect=click).start()
+        patch.object(x_compose_ready,'ensure_focus',return_value={'vis':'visible','focus':True}).start()
+        patch.object(x_compose_ready,'realize',return_value=None).start()
         self.request=self.store.directory/'requests'/f'{self.key}.json'
 
     def test_native_click_once_then_independent_same_id_readback_and_restart(self):
@@ -341,7 +344,7 @@ if __name__=='__main__':unittest.main()
 
 
 class NoteTweetCaptureTests(unittest.TestCase):
-    """Long (>280 weighted) posts are sent by X as CreateNoteTweet (2026-11-03 S5E01)."""
+    """Long (>280 weighted) posts are sent by X as CreateNoteTweet."""
     def test_note_tweet_receipt_is_captured(self):
         saved=[];cap=x_post.Capture(dict(fields=dict(composed_text='完整文案')),'@demo',saved.append)
         body=dict(data=dict(notetweet_create=dict(tweet_results=dict(result=tweet()))))

@@ -29,7 +29,7 @@ def _text(value, label):
 
 def build_pack(manifest, target_id, profile=None, *, check_files=True):
     """check_files=False is only for sealed resume snapshots, not first execution."""
-    if check_files: validate(manifest)
+    if check_files: validate(manifest, target_id=target_id)
     if not isinstance(manifest, dict) or not manifest.get('targets'): raise PublishError('需要非空交接包')
     target = target_of(manifest, target_id)
     platform = target['platform']

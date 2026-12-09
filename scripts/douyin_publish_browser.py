@@ -71,7 +71,7 @@ def fresh_anchor(connection):
     ctx=contexts[0];session=connection.new_browser_cdp_session()
     try:
         with ctx.expect_page(timeout=15000) as event:
-            session.send('Target.createTarget',{'url':post.HOME,'background':True})
+            session.send('Target.createTarget',{'url':post.HOME,'background':True,'focus':False})
     finally:
         session.detach()
     page=event.value;page.wait_for_load_state('domcontentloaded',timeout=25000)

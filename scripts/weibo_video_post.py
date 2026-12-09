@@ -329,3 +329,35 @@ def bind_sources(pack, uid, accepted, saved, observation):
                     verified_pack_digest=digest(pack),remote_id=public['remote_id'],native_media_id=native['media_id'])
     except (KeyError,ValueError,TypeError,AttributeError) as exc:
         raise PublishError('微博视频独立作品与原封存文案、视频或封面来源不符') from exc
+
+
+def own_profile_media(anchor, uid, media_id, cdp_url, *, wait_s=15):
+    """Passive own-profile read (native mymblog GET observed, never replayed).
+
+    Return every distinct post identity whose video media_id equals the original upload.
+    Used only after a single recorded native send whose reply carried no identity.
+    """
+    bodies = []
+    with background_window(anchor, cdp_url=cdp_url) as page:
+        def capture(response):
+            u = urlsplit(response.url)
+            if (u.scheme == 'https' and u.netloc == 'weibo.com' and u.path == '/ajax/statuses/mymblog'
+                    and response.request.method == 'GET' and response.status == 200):
+                try: bodies.append(response.json())
+                except Exception: pass
+        page.on('response', capture)
+        page.goto('https://weibo.com/u/' + uid, wait_until='domcontentloaded', timeout=25000)
+        deadline = time.monotonic() + wait_s
+        while not bodies and time.monotonic() < deadline:
+            page.wait_for_timeout(100)
+    found = []
+    for body in bodies:
+        if not isinstance(body, dict) or body.get('ok') != 1:
+            continue
+        for row in (body.get('data') or {}).get('list') or []:
+            if ((row.get('page_info') or {}).get('media_info') or {}).get('media_id') != media_id:
+                continue
+            who = post.identity(row, uid)
+            if who not in found:
+                found.append(who)
+    return found

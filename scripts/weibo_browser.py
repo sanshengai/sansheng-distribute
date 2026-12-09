@@ -56,6 +56,11 @@ def assert_identity(page, expected):
         raise PublishError('微博首页来源或路径改变；不选择其他发布入口')
     # The profile avatar in the application nav is distinct from feed authors.
     link = page.locator('a:has(img[alt="profile"])')
+    # 首页导航头像异步渲染；先有界等待出现（不改变下方唯一/可见/UID 判定）。
+    try:
+        link.first.wait_for(state='visible', timeout=20000)
+    except Exception:
+        pass
     if (link.count() != 1 or not link.is_visible()
             or link.get_attribute('href') != '/u/' + expected):
         raise PublishError('微博实际登录 UID 与任务绑定不符或登录失效')

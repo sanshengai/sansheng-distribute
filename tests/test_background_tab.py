@@ -40,10 +40,13 @@ class Context:
                     return {'targetInfo':info}
                 if method=='Target.createTarget':
                     assert owner.expecting
-                    if owner.window:
-                        assert params['newWindow'] is True and params['focus'] is False and params['background'] is False
-                    else:assert params['background'] is True
+                    assert params.get('focus') is False
+                    assert params.get('background') is True
+                    assert 'newWindow' not in params
                     return {'targetId':'owned'}
+                if method=='Emulation.setFocusEmulationEnabled':
+                    assert params=={'enabled': True}
+                    return {}
                 if method=='Target.closeTarget':return {'success':True}
                 raise AssertionError(method)
             def detach(self):owner.detaches+=1
@@ -56,9 +59,8 @@ class BackgroundTests(unittest.TestCase):
         with background_tab(c.anchor) as page:
             self.assertIs(page,c.created);self.assertFalse(page.closed)
         self.assertTrue(page.closed);self.assertFalse(c.anchor.closed)
-        self.assertIn(('Target.createTarget',{'url':'about:blank','background':True,
-            'browserContextId':'same-context'}),c.calls)
-        self.assertEqual(c.detaches,2)
+        self.assertIn(('Target.createTarget',{'url':'about:blank','background':True,'focus':False,'browserContextId':'same-context'}),c.calls)
+        self.assertEqual(c.detaches,3)
 
     def test_default_context_is_not_invented(self):
         c=Context(private=False)
@@ -71,7 +73,7 @@ class BackgroundTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'navigation failed'):
             with background_tab(c.anchor):raise RuntimeError('navigation failed')
         self.assertTrue(c.created.closed);self.assertFalse(c.anchor.closed)
-        self.assertEqual(c.detaches,2)
+        self.assertEqual(c.detaches,3)
 
     def test_unrelated_popup_cannot_be_claimed_or_closed(self):
         c=Context(unrelated=True)

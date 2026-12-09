@@ -115,6 +115,20 @@ def submit_once(page, pack, identity, saved, marker, *, assets=None):
         if engine.editor(page).inner_text() != pack['fields']['composed_text']:
             raise PublishError('X 发送前文案已改变；保留原稿，不发送')
 
+    # After a long dwell the background tab can keep a "ready" button but drop
+    # input. Re-paint and re-hold focus emulation (never activate the OS window)
+    # before the single send click (otherwise click can fire without CreateTweet).
+    try:
+        from x_compose_ready import realize, ensure_focus
+        try:
+            realize(page)
+        except Exception:
+            pass
+        ensure_focus(page)
+    except PublishError:
+        raise
+    except Exception:
+        pass
     dismiss_topic_suggestions(page)
     ready()
     button = page.locator(SEND_BUTTON)
@@ -170,9 +184,9 @@ def before_native_send(saved):
 SEND_BUTTON='[role="dialog"][aria-modal="true"] [data-testid="tweetButton"]'
 
 # X's hashtag typeahead leaves an empty, transparent, full-viewport dismiss
-# layer in #layers when the suggestion list closes or returns no rows (seen
-# 2026-11-02 S4E01: listbox gone, mask still over the send button, so the
-# background click guard correctly refused). Escape closes it; nothing else does.
+# layer in #layers when the suggestion list closes or returns no rows
+# (listbox gone, mask still over the send button, so the background click
+# guard correctly refused). Escape closes it; nothing else does.
 STALE_MASK = """node => {
   const r=node.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
   const hit=document.elementFromPoint(x,y);
@@ -187,7 +201,7 @@ STALE_MASK = """node => {
 def dismiss_topic_suggestions(page, *, rounds=6, settle_ms=500, stable=3):
     """Close the hashtag typeahead (list or its leftover empty mask) with Escape only.
 
-    2026-11-02 S4E04: the empty mask can come back ~1 s after an Escape (X re-runs
+    The empty mask can come back ~1 s after an Escape (X re-runs
     the hashtag lookup after selection/focus changes), so two fixed rounds were not
     enough. Press Escape only while masked, and return only after the button has been
     unmasked for `stable` consecutive observations; bounded by `rounds` presses."""

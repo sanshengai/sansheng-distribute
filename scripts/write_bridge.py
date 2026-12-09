@@ -30,10 +30,64 @@ def comparison_expected(expected, profile, account):
         projected_sha256=hashlib.sha256(projected.encode()).hexdigest())
 
 
+def load_write_v4_manifest(manifest_path: str | Path) -> dict:
+    """Pure-JSON consumer for sansheng-write v4.0 publish-manifest.json (schema_version=4).
+
+    Never imports private modules from sansheng-write. Validates required article fields,
+    markdown file presence/SHA-256, and surfaces social image aspect hints (default 3:4
+    with central 1:1 safe crop shared across Xiaohongshu & Weibo).
+    """
+    path = Path(manifest_path).expanduser().resolve()
+    if not path.is_file():
+        raise PublishError(f'找不到 publish-manifest.json：{path}')
+    data = read_json(path)
+    if not isinstance(data, dict) or data.get('schema_version') != 4:
+        raise PublishError('仅支持 sansheng-write schema_version=4 的 publish-manifest.json')
+    if data.get('producer') != 'sansheng-write':
+        raise PublishError('publish-manifest.json producer 必须为 sansheng-write')
+
+    article_dir = Path(str(data.get('article_dir') or path.parent)).expanduser().resolve()
+    article = data.get('article') or {}
+    title = str(article.get('title') or '').strip()
+    if not title:
+        raise PublishError('publish-manifest.json 缺少 article.title')
+
+    files = data.get('files') or {}
+    md_rel = str(files.get('markdown') or '').strip()
+    if not md_rel:
+        raise PublishError('publish-manifest.json 缺少 files.markdown')
+    md_path = (article_dir / md_rel).resolve()
+    if not md_path.is_file():
+        raise PublishError(f'publish-manifest.json 指向的正文不存在：{md_path}')
+    expected_sha = str(files.get('markdown_sha256') or '').strip().lower()
+    if expected_sha and file_hash(md_path) != expected_sha:
+        raise PublishError('publish-manifest.json markdown_sha256 与当前正文不一致，请重新导出 handoff')
+
+    media = data.get('media') or {}
+    social = data.get('social_hints') or {}
+    return {
+        'schema_version': 4,
+        'article_dir': str(article_dir),
+        'title': title,
+        'digest': str(article.get('digest') or ''),
+        'mode': str(article.get('mode') or 'essay'),
+        'tags': list(article.get('tags') or []),
+        'source_url': str(article.get('source_url') or ''),
+        'markdown_path': str(md_path),
+        'html_path': str((article_dir / files['html']).resolve()) if files.get('html') and (article_dir / files['html']).is_file() else '',
+        'cover_path': str((article_dir / media['cover']).resolve()) if media.get('cover') and (article_dir / media['cover']).is_file() else '',
+        'body_images': list(media.get('body_images') or []),
+        'bgm_audio': str((article_dir / media['bgm_audio']).resolve()) if media.get('bgm_audio') and (article_dir / media['bgm_audio']).is_file() else '',
+        'podcast_audio': str((article_dir / media['podcast_audio']).resolve()) if media.get('podcast_audio') and (article_dir / media['podcast_audio']).is_file() else '',
+        'shared_image_aspect': str(social.get('shared_image_aspect') or '3:4'),
+        'safe_crop_center_square': bool(social.get('safe_crop_center_square', True)),
+    }
+
+
 def return_to_write(store, key, profile, article_dir, write_scripts):
     scripts = Path(write_scripts).expanduser().resolve()
     if not (scripts/'release_to_draft.py').is_file():
-        raise PublishError('缺 Write 的现役 scripts 目录')
+        raise PublishError('缺 Write v3 的 release_to_draft.py；sansheng-write v4.0 请直接通过 publish-manifest.json 交接')
     sys.path.insert(0, str(scripts))
     import evidence
     import release_to_draft as release

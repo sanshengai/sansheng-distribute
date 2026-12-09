@@ -184,7 +184,7 @@ def source_root(manifest):
     return Path(raw).resolve()
 
 
-def validate(manifest, *, sealing=False):
+def validate(manifest, *, sealing=False, target_id=None):
     """Validate content identity; never infer author approval from a valid manifest."""
     if not manifest or manifest.get("schema_version") != 1:
         raise PublishError("需要非空 schema_version=1 的交接包")
@@ -201,14 +201,37 @@ def validate(manifest, *, sealing=False):
     if not assets and not documents:
         # Text-only posts are represented by an immutable source text document.
         raise PublishError("需要至少一个可核验的源文件")
+    # A sealed set of independent video targets needs only the selected
+    # target's bytes. Keep validating every declaration and hash the original
+    # manifest for the grant and snapshot.
+    selected_assets = None
+    if (target_id is not None and not sealing and not documents
+            and manifest.get("media_slots", []) == []
+            and all(row.get("content_type") == "video" for row in targets.values())):
+        selected = targets.get(target_id)
+        if selected is None:
+            raise PublishError(f"目标不存在：{target_id}")
+        ids = selected.get("asset_ids", [])
+        if not isinstance(ids, list) or any(not isinstance(ident, str) for ident in ids):
+            raise PublishError("目标素材列表错误")
+        selected_assets = set(ids)
     for collection in (assets, documents):
         for row in collection.values():
-            p = resolve_file(root, row.get("path"))
+            rel = row.get("path")
+            if not isinstance(rel, str) or not rel or Path(rel).is_absolute():
+                raise PublishError("文件必须是 source_root 下的相对路径")
+            if not sealing and not HEX.fullmatch(str(row.get("sha256", ""))):
+                raise PublishError(f"源文件已改变：{rel}")
+            if selected_assets is not None and row["id"] not in selected_assets:
+                if not (root / rel).resolve().is_relative_to(root):
+                    raise PublishError(f"文件缺失或越界：{rel}")
+                continue
+            p = resolve_file(root, rel)
             if p.stat().st_size == 0:
                 raise PublishError(f"空文件：{row['path']}")
             if sealing:
                 row["sha256"] = file_hash(p)
-            elif not HEX.fullmatch(str(row.get("sha256", ""))) or file_hash(p) != row["sha256"]:
+            elif file_hash(p) != row["sha256"]:
                 raise PublishError(f"源文件已改变：{row['path']}")
     for row in assets.values():
         if row.get("kind") not in {"audio", "video", "image", "subtitle"}:
@@ -419,7 +442,7 @@ class Store:
                        "slots": sorted(slots, key=lambda x: x["id"]), "assets": sorted(assets, key=lambda x: x["id"])})
 
     def prepare(self, manifest, ident):
-        report = validate(manifest)
+        report = validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
         key = self.key(manifest, target)
         with self.tx():
@@ -449,7 +472,7 @@ class Store:
 
     def prepare_youtube_bundle(self, manifest, ident, profile):
         """Bind the full sealed target before video or component submission."""
-        validate(manifest)
+        validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
         from platform_pack import build_pack
         from youtube_adapter import extract_component_spec
@@ -934,7 +957,7 @@ class Store:
         return {"key": job["key"], "authorized_endpoint": job["endpoint"]}
 
     def begin(self, manifest, ident, *, continuing=False, profile=None):
-        validate(manifest)
+        validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
         if target.get('existing_draft') and not continuing:
             raise PublishError('已绑定旧草稿，必须 adopt 只读认领，不能新建')
@@ -962,7 +985,7 @@ class Store:
 
     def begin_youtube_continue(self, manifest, ident, *, profile=None):
         """Resume only the same uncertain upload under its original grant and lock."""
-        validate(manifest)
+        validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
         if target['platform'] != 'youtube' or target['endpoint'] != 'publish':
             raise PublishError('只允许继续原 YouTube 视频投稿会话')
@@ -992,7 +1015,7 @@ class Store:
 
     def bind_existing(self, manifest, ident):
         """Reserve a remote identity before readback; this does not authorize a write."""
-        validate(manifest)
+        validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
         binding = target.get('existing_draft')
         if not binding:
@@ -1121,7 +1144,7 @@ def adapter_config(profile, target, *, readonly=False, manifest=None):
 
 def preflight(manifest, ident, profile, *, youtube_continuation=False, youtube_bundle=False):
     """Local-only checks before claiming a remote submission window."""
-    report = validate(manifest)
+    report = validate(manifest, target_id=ident)
     target = target_of(manifest, ident)
     if youtube_bundle and (target['platform'] != 'youtube' or target['endpoint'] != 'publish'):
         raise PublishError('组合预检仅适用于 YouTube 投稿')
@@ -1387,7 +1410,7 @@ def run(manifest_path, ident, profile, store, *, resume=False, advance=False, ad
     # A foreground child inherits the lock even if its parent dies.
     manifest = read_json(manifest_path)
     if not resume:
-        validate(manifest)
+        validate(manifest, target_id=ident)
     target = target_of(manifest, ident)
     if youtube_bundle:
         key = store.key(manifest, target)
@@ -1409,7 +1432,7 @@ def run(manifest_path, ident, profile, store, *, resume=False, advance=False, ad
 
 def _run_locked(manifest, ident, profile, store, *, resume=False, advance=False, adopt=False, recover_remote_id=None, recovery_platform="wechat", lock_fd, youtube_continue=False, youtube_bundle=False):
     if not resume:
-        validate(manifest)
+        validate(manifest, target_id=ident)
     target = target_of(manifest, ident)
     key = store.key(manifest, target)
     job = store.status(key)

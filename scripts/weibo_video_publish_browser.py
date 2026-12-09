@@ -350,7 +350,7 @@ def recover_cover_unreceipted(action,request,pack,bound,marker,profile,fetch=pub
             observed_account_identity=bound['identity'],tracking_scope='native_post_id')
 
 
-def dispatch(request_path,action,profile,lock_fd):
+def _dispatch(request_path,action,profile,lock_fd):
     if action not in {'execute','verify'}:raise PublishError('不支持的微博视频发送阶段')
     try:os.fstat(lock_fd)
     except OSError as exc:raise PublishError('微博视频发送须继承核心账号锁') from exc
@@ -434,3 +434,91 @@ def dispatch(request_path,action,profile,lock_fd):
         else:result['pending_reason']='原生公开作品未返回可核对的独立内容声明，不推断为已声明或无声明'
         write_json(marker.with_suffix('.weibo-video-readback.json'),dict(observed=observed,result=result))
         return result
+
+
+UNKNOWN_SEND='微博视频发送结果未知且没有可核对作品 ID；不重复发送'
+ASYNC_ENV='SANSHENG_WEIBO_ASYNC_RECEIPT'
+NO_IDENTITY=dict(id='NoneType',idstr='NoneType',mid='NoneType',mblogid='NoneType',user='NoneType')
+
+
+def async_receipt(saved):
+    """2026-11 起微博视频「发布」原生响应 ok=1，但 data 不再带 id/idstr/mid/mblogid 且 user=null（异步建博）。
+
+    仅当：唯一一次原生输入已持久化、唯一一次响应、载荷回执完整且媒体一致、响应 ok=1 且身份字段全缺失，
+    才把它当作「已受理待认领」，否则保持原来的未知/失败。"""
+    diag=saved.get('native_submission_diagnostic') or {};reply=diag.get('response') or {}
+    receipt=saved.get('native_input_receipt');video=saved.get('native_video') or {}
+    return (os.environ.get(ASYNC_ENV,'').strip()=='1'
+        and saved.get('receipt_error')=='微博原生受理身份未能完整核对或保存；不重复发送'
+        and not saved.get('accepted') and not saved.get('click_reply_unknown')
+        and saved.get('native_input_count')==1 and saved.get('native_response_count')==1
+        and bool(saved.get('native_input_checkpointed_at')) and isinstance(receipt,dict)
+        and receipt.get('media_id') and receipt.get('media_id')==video.get('media_id')
+        and reply.get('ok')==1 and reply.get('identity_field_types')==NO_IDENTITY
+        and 'input_error_type' not in diag and 'response_shape_error' not in diag)
+
+
+def claim_async(pack,bound,marker,profile,*,wait_s=240,step_s=30,sleep=time.sleep,find=None):
+    """Find the single own-profile post for the original media, then the same independent
+    detail readback as recover-weibo. Never clicks or sends again."""
+    saved=read_json(marker)
+    if any(saved.get(k)!=v for k,v in bound.items()) or not saved.get('anchor_target_id'):
+        raise PublishError('微博视频异步受理认领的原任务绑定已改变')
+    media=saved['native_input_receipt']['media_id'];uid=bound['identity']
+    def lookup():
+        with home.connect(profile) as connection:
+            anchor=home.select_page(connection,'weibo',path='/',target_id=saved['anchor_target_id'])
+            home.assert_identity(anchor,uid)
+            return post.own_profile_media(anchor,uid,media,bound['cdp_url'])
+    find=find or lookup;deadline=time.monotonic()+wait_s;tries=0
+    while True:
+        found=find();tries+=1
+        if len(found)>1:raise PublishError('微博主页同一原媒体出现多条作品；不认领，保持未知')
+        if len(found)==1:break
+        if time.monotonic()>=deadline:raise PublishError(UNKNOWN_SEND)
+        sleep(step_s)
+    candidate=found[0]['remote_id']
+    accepted,observed,result=recovered_readback(pack,bound,saved,profile,candidate)
+    if accepted['identity']!=found[0]['identity'] or accepted['mblogid']!=found[0]['mblogid']:
+        raise PublishError('微博主页候选与独立详情身份不一致；不认领')
+    shared.checkpoint(saved,marker,accepted=dict(accepted,recovered_from_independent_detail=True,async_receipt=True),
+        state='accepted',original_receipt_error=saved.get('receipt_error'),receipt_error=None,
+        recovery_verified=True,recovery_observation=observed,async_receipt_lookups=tries)
+    write_json(marker.with_suffix('.weibo-video-readback.json'),dict(observed=observed,result=result))
+    return dict({k:pack[k] for k in ('manifest_digest','target_id','platform','account')},
+        state='pending',remote_id=candidate,remote_url=post.post.status_url(uid,candidate),
+        observed_account_identity=uid,tracking_scope='native_post_id')
+
+
+def dispatch(request_path,action,profile,lock_fd):
+    try:
+        return _dispatch(request_path,action,profile,lock_fd)
+    except PublishError as exc:
+        if action!='execute' or str(exc)!=UNKNOWN_SEND:raise
+        marker=home.marker_path(request_path)
+        if not marker.exists() or not async_receipt(read_json(marker)):raise
+        request=read_json(request_path);manifest=read_json(request['manifest_path'])
+        target=request['target'];uid,endpoint,browser=home.settings(profile,target)
+        pack=build_pack(manifest,target['id'],profile,check_files=False)
+        bound=dict(pack_digest=digest(pack),identity=uid,cdp_url=endpoint,browser_profile=browser)
+        result=claim_async(pack,bound,marker,profile)
+        close_claimed_composer(marker,endpoint)
+        return result
+
+
+def close_claimed_composer(marker,cdp_url,*,opener=None):
+    """After an async claim is verified, close only the original owned composer tab (best effort).
+    Same as the normal path, which closes the owned editor after a complete receipt."""
+    import json as _json,urllib.request
+    opener=opener or urllib.request.urlopen
+    saved=read_json(marker);tid=saved.get('target_id')
+    if not isinstance(tid,str) or not re.fullmatch(r'[0-9A-F]{32}',tid):return False
+    try:
+        pages=_json.loads(opener(cdp_url.rstrip('/')+'/json/list',timeout=5).read())
+        if not any(t.get('id')==tid and t.get('type')=='page' and str(t.get('url','')).startswith('https://weibo.com/upload/channel') for t in pages):
+            return False
+        opener(cdp_url.rstrip('/')+'/json/close/'+tid,timeout=5).read()
+        saved['owned_composer_closed_after_acceptance']=True
+    except Exception as exc:
+        saved['owned_composer_cleanup_error']=type(exc).__name__
+    write_json(marker,saved);return saved.get('owned_composer_closed_after_acceptance') is True

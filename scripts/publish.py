@@ -14,7 +14,7 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("seal", help="锁定源文件哈希及已指定的媒体位置；不代表作者授权")
     p.add_argument("spec"); p.add_argument("--output", required=True)
-    p = sub.add_parser("check"); p.add_argument("manifest")
+    p = sub.add_parser("check"); p.add_argument("manifest"); p.add_argument("--target")
     p = sub.add_parser('media-inspect', help='只读检查封存视频的实际尺寸、时长和大小；不连接平台')
     p.add_argument('manifest'); p.add_argument('--target', required=True)
     p = sub.add_parser('preflight', help='仅做本地依赖、账号配置与素材检查，不请求 token、不上传')
@@ -86,7 +86,7 @@ def main():
             value = seal(args.spec, args.output)
             result = {"manifest": str(Path(args.output).resolve()), **validate(value)}
         elif args.action == "check":
-            result = validate(read_json(args.manifest))
+            result = validate(read_json(args.manifest), target_id=args.target)
         elif args.action == 'media-inspect':
             from media_inspect import inspect
             result = inspect(read_json(args.manifest), args.target)

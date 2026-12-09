@@ -36,7 +36,7 @@ def _category(state):
 def find_candidates(manifest, target_id, state_dir):
     # Validate the selected incoming file against its sealed digest. A changed
     # or missing input cannot be compared as if it were the original bytes.
-    validate(manifest)
+    validate(manifest, target_id=target_id)
     target = target_of(manifest, target_id)
     hashes = _videos(manifest, target)
     current_key = Store.key(None, manifest, target)

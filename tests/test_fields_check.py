@@ -21,7 +21,7 @@ def test_missing_topics():
 def test_missing_collection_douyin():
     r = fc.check([item(ai_generated=True)], MATRIX, 'douyin')
     assert not r['ok'] and 'collection' in r['items'][0]['missing']
-    r2 = fc.check([item(ai_generated=True, collection_name='初馨')], MATRIX, 'douyin')
+    r2 = fc.check([item(ai_generated=True, collection_name='示例合集')], MATRIX, 'douyin')
     assert r2['ok']
 
 def test_bilibili_cli_flags_unsupported():
@@ -36,13 +36,13 @@ def test_original_option_unset():
     assert not r['ok'] and r['items'][0]['missing'] == ['original']
 
 def test_platform_without_original_option_not_required():
-    r = fc.check([item(ai_generated=True, collection_name='初馨')], MATRIX, 'douyin')
+    r = fc.check([item(ai_generated=True, collection_name='示例合集')], MATRIX, 'douyin')
     assert r['ok'] and 'original' not in r['items'][0]['missing']
     x = fc.check([dict(id='S9E01', text='hello', tags=['英语学习'])], MATRIX, 'x')
     assert x['ok']
 
 def test_set_but_unsupported_warns():
-    r = fc.check([item(copyright=1, ai_generated=True, collection_name='初馨')], MATRIX, 'bilibili')
+    r = fc.check([item(copyright=1, ai_generated=True, collection_name='示例合集')], MATRIX, 'bilibili')
     assert any('已填写但该路线不支持' in w for w in r['items'][0]['warnings'])
 
 def test_cli_exit_codes(tmp_path):

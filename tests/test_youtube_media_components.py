@@ -12,7 +12,7 @@ class YoutubeTagOrderTest(TestCase):
     run_adapter = fixtures.YoutubeAdapterTest.run_adapter
     def prepare_tags(self):
         target=self.manifest['targets'][0]
-        target['tags']=['初中英语','英语学习','校园短剧','英语听力','初馨']
+        target['tags']=['标签A','标签B','标签C','标签D','示例系列']
         validate(self.manifest,sealing=True)
         self.mpath.write_text(json.dumps(self.manifest))
         self.request['manifest_digest']=digest(self.manifest)
@@ -33,12 +33,12 @@ class YoutubeTagOrderTest(TestCase):
 
     def test_actual_video_readback_allows_reordered_tags(self):
         self.prepare_tags()
-        self.remote_tags(['初中英语','初馨','校园短剧','英语听力','英语学习'])
+        self.remote_tags(['标签A','示例系列','标签C','标签D','标签B'])
         self.assertEqual(self.run_adapter('verify')['state'],'published')
 
     def test_actual_video_readback_rejects_missing_tags(self):
         self.prepare_tags()
-        self.remote_tags(['初中英语','初馨','校园短剧','英语听力'])
+        self.remote_tags(['标签A','示例系列','标签C','标签D'])
         with self.assertRaises(PublishError): self.run_adapter('verify')
 
     def test_tags_do_not_allow_substitution_duplicates_or_invalid_type(self):

@@ -22,7 +22,7 @@ class BackgroundWindowTests(unittest.TestCase):
         fetch.assert_called_once_with('http://127.0.0.1:9333/json/protocol',timeout=5)
         self.assertTrue(c.created.closed);self.assertFalse(c.anchor.closed)
         params=next(p for m,p in c.calls if m=='Target.createTarget')
-        self.assertEqual(params,dict(url='about:blank',newWindow=True,background=False,focus=False,browserContextId='same-context'))
+        self.assertEqual(params,dict(url='about:blank',background=True,focus=False,browserContextId='same-context'))
     def test_missing_empty_or_wrong_protocol_creates_nothing(self):
         for value in ({},{'domains':[]},{'domains':[{'domain':'Target','commands':[]}]},
                       {'domains':[{'domain':'Target','commands':[{'name':'createTarget','parameters':[]}]}]}):
@@ -60,7 +60,7 @@ class BackgroundWindowTests(unittest.TestCase):
                         if fails:raise RuntimeError('upload result unknown')
                 except RuntimeError:pass
             self.assertFalse(c.created.closed);self.assertFalse(c.anchor.closed)
-            self.assertEqual(c.detaches,2)
+            self.assertEqual(c.detaches,3)
 
 
 if __name__=='__main__':unittest.main()

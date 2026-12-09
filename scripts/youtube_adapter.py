@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -291,6 +292,75 @@ def read_checkpoint(path, binding):
     return cp
 
 
+
+# 2026-11-16 作者确认的「会话创建前/中断」未提交释放（仿抖音/X confirm_unsubmitted）。
+# 仅在：确认文件绑定本任务与检查点 binding；检查点 phase=initiating（无 session_url/video_id）；
+# 请求快照无 remote_id 且为 submission_unknown；以及本次 verify 当场重读频道上传列表（含私享/不公开）无同名作品。
+# 满足才把检查点与私有素材快照归档（.released-<ts>），确认文件一次性归档，并返回 not_submitted 由账本退回 prepared。
+UNSUB_FIELDS = {'schema_version', 'job_key', 'binding_digest', 'author_statement', 'confirmed_at', 'listing_check'}
+UNSUB_LISTING = {'observed_at', 'channel', 'query', 'matches', 'evidence_path'}
+
+
+def unsubmitted_path(request_path):
+    return Path(request_path).with_suffix('.youtube-unsubmitted.json')
+
+
+def channel_upload_titles(client, channel):
+    code, _, raw = client.call('GET', API+'/youtube/v3/channels?'+urllib.parse.urlencode({'part':'contentDetails','id':channel}))
+    items = json_body(raw).get('items') if code == 200 else None
+    if not isinstance(items, list) or len(items) != 1: raise PublishError('YouTube 频道上传列表读取失败；保持未知')
+    pl = items[0]['contentDetails']['relatedPlaylists']['uploads']; titles = []; token = None
+    for _ in range(100):
+        q = {'part':'snippet','playlistId':pl,'maxResults':50,'fields':'nextPageToken,items/snippet/title'}
+        if token: q['pageToken'] = token
+        code, _, raw = client.call('GET', API+'/youtube/v3/playlistItems?'+urllib.parse.urlencode(q))
+        if code != 200: raise PublishError('YouTube 频道上传列表分页读取失败；保持未知')
+        body = json_body(raw); titles += [x.get('snippet',{}).get('title','') for x in body.get('items',[])]
+        token = body.get('nextPageToken')
+        if not token: return titles
+    raise PublishError('YouTube 频道上传列表过长未读完；保持未知')
+
+
+def unsubmitted_release(request_path, request, binding, client, channel, resource, target):
+    conf_path = unsubmitted_path(request_path)
+    if not conf_path.exists(): return None
+    cp_path = checkpoint_path(request_path); job = request.get('job') or {}
+    conf = read_json(conf_path); listing = conf.get('listing_check') if isinstance(conf, dict) else None
+    if (not isinstance(conf, dict) or set(conf) != UNSUB_FIELDS or conf.get('schema_version') != 1
+            or conf.get('job_key') != job.get('key') or conf.get('binding_digest') != digest(binding)
+            or not isinstance(conf.get('author_statement'), str) or len(conf['author_statement'].strip()) < 4
+            or not isinstance(listing, dict) or set(listing) != UNSUB_LISTING or listing.get('matches') != []
+            or listing.get('channel') != channel or not Path(str(listing.get('evidence_path'))).is_file()):
+        raise PublishError('YouTube 未提交确认不完整或不符；保持未知')
+    if job.get('remote_id') or job.get('state') not in ('submission_unknown', 'prepared'):  # 请求快照取自 run 开始；账本实况由 observe 再核
+        raise PublishError('只接受无远端 ID 的结果未知任务')
+    if cp_path.is_file():
+        cp = read_json(cp_path)
+        if cp.get('binding') != binding or cp.get('phase') != 'initiating' or cp.get('session_url') or cp.get('video_id'):
+            raise PublishError('检查点已进入会话/上传阶段；不能认定未提交')
+    elif snapshot_path(request_path).exists():
+        raise PublishError('有素材快照但缺检查点；保持未知')
+    else:
+        # 在身份读取/建快照之前就中断，未写检查点也未建快照（不可能已建会话）
+        cp = {'phase': 'none_before_checkpoint', 'size': None}
+    titles = channel_upload_titles(client, channel)
+    want = resource['snippet']['title']; q = listing['query']
+    hits = [t for t in titles if t == want or (q and q in t)]
+    ts = time.strftime('%Y%m%d-%H%M%S')
+    evidence = dict(schema_version=1, job_key=job.get('key'), target_id=target['id'], channel=channel,
+                    observed_at=time.strftime('%Y-%m-%dT%H:%M:%S%z'), uploads_count=len(titles), title=want,
+                    query=q, matches=hits, checkpoint=dict(phase=cp.get('phase'), size=cp.get('size')),
+                    confirmation=str(conf_path), confirmation_digest=digest(conf))
+    ev_path = Path(request_path).with_suffix(f'.youtube-unsubmitted.evidence-{ts}.json')
+    write_json(ev_path, evidence)
+    if hits: raise PublishError('频道上传列表已有同名作品；不释放（证据 %s）' % ev_path.name)
+    for p in (cp_path, snapshot_path(request_path), conf_path):
+        if p.exists(): os.replace(p, p.with_name(p.name + f'.released-{ts}'))
+    return {'manifest_digest':binding['manifest_digest'],'target_id':target['id'],'platform':'youtube',
+            'account':target['account'],'state':'not_submitted','absence_verified':True,
+            'absence_scope':'author_confirmed_initiating_no_session','evidence_path':str(ev_path),
+            'observed_account_identity':channel}
+
 def check_video(video):
     path = Path(video['absolute_path'])
     if not path.is_file() or file_hash(path) != video['sha256']:
@@ -528,7 +598,7 @@ def studio_synthetic_path(request_path):
 
 
 def studio_synthetic(request_path, video_id):
-    """2026-11-05 SX01：Data API 对 containsSyntheticMedia=true 也读回 null。观察者在 YouTube Studio
+    """Data API 对 containsSyntheticMedia=true 也可能读回 null。观察者在 YouTube Studio
     读到「AI 使用情况」单选 VIDEO_HAS_ALTERED_CONTENT_YES 已选中时留下的证据；须绑定同一视频 ID。"""
     path=studio_synthetic_path(request_path)
     if not path.exists(): return None
@@ -579,6 +649,9 @@ def dispatch(request_path, action, profile, client_factory=APIClient):
         video_id = transfer(client, cp, path, size, 0, cp_path)
         if file_hash(path) != video['sha256']: raise PublishError('上传期间视频已变化，保持结果未知')
     else:
+        if action == 'verify':
+            released = unsubmitted_release(request_path, request, binding, client, channel, resource, target)
+            if released: return released
         cp = read_checkpoint(cp_path, binding); size = cp.get('size')
         if type(size) is not int or size <= 0: raise PublishError('上传会话大小无效')
         if cp['phase'] == 'completed' and isinstance(cp.get('video_id'), str) and VIDEO_ID.fullmatch(cp['video_id']):
@@ -605,9 +678,8 @@ def dispatch(request_path, action, profile, client_factory=APIClient):
     code, _, raw = client.call('GET', API+'/youtube/v3/videos?'+q)
     if code != 200: raise PublishError('YouTube 作品读回失败')
     items = json_body(raw).get('items')
-    # 2026-11-03 S5E01 (and S4E06/E08): the verify right after the upload failed while a
-    # later read-only resume published. Immediately after upload, videos.list can still
-    # return no item or not-yet-applied metadata. Before processing completes that is
+    # Immediately after upload, videos.list can still return no item or not-yet-applied
+    # metadata while a later read-only resume succeeds. Before processing completes that is
     # "pending" (never success); after processing a mismatch remains a hard failure.
     if isinstance(items, list) and not items: return observation
     if not isinstance(items, list) or len(items) != 1: raise PublishError('YouTube 作品读回不唯一')

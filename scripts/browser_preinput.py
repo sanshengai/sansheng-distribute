@@ -21,6 +21,10 @@ X_EARLY = 'owned_window_opened'
 def eligible(saved, platform):
     phase = saved.get('preinput_original_state', saved.get('state'))
     allowed = {STAGES.get(platform)} | ({X_EARLY} if platform == 'x' else set())
+    # TargetClosed after the editor opened but before any platform upload may leave
+    # state=attempted with only local video_source metadata (no events, video=null).
+    if platform == 'douyin' and phase == 'attempted':
+        allowed = allowed | {'attempted'}
     if phase not in allowed or any(k in saved for k in SENDING):
         return False
     if not saved.get('target_id'):
@@ -28,8 +32,8 @@ def eligible(saved, platform):
     if platform=='x' and saved.get('submission_protocol')!=2:return False
     if platform in {'weibo','douyin'} and not saved.get('anchor_target_id'):return False
     if platform == 'douyin':
+        # video_source is local file identity written before the picker; it is not an upload receipt.
         return (saved.get('phase') == 'upload' and saved.get('video') is None
-                and 'video_source' not in saved
                 and saved.get('video_upload_events') == []
                 and saved.get('video_upload_errors') == [])
     return saved.get('upload_events') == [] and saved.get('upload_errors') == []

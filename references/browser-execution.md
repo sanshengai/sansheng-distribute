@@ -74,3 +74,21 @@ verify 按终点返回 draft_ready / prefill_ready / published；正式发布附
 - 原生上传回执：编辑器上传组件的 `fileList[0]`（name、size、extInfo 宽高时长、status=done、percent=100、httpsUrl）逐项与本地文件/ffprobe 比对；发表前页面不给 MD5，发表后用作品 `media[0].md5sum` 与原片核对。原生事件文件须在续接时先载入旧事件再追加，不能被新进程覆盖。
 - 原生分享链接：列表行分享图标在后台标签 hover 不触发浮层；打开该行组件自身的 `showFeedShareActionPopover` 并调用其 `handleShowFeedShareActionPopoverChange`，由页面自己的 getShortLink 生成 `https://weixin.qq.com/sph/...`（每次可能不同，均指向同一作品）。不读剪贴板。
 - 执行中途停在点击前（未点发表）时：执行接力仍存活就在同一任务、同一标签续接（核对编辑器全文/短标题与封存一致、无 post_create 痕迹），不重传、不新建任务。
+
+
+## CDP 驱动与拟人输入（cdp_driver）
+
+2026-11 评估 chrome-use 后只吸收三项能力，统一在 `scripts/cdp_driver.py`，全部默认关闭：
+
+| 开关 | 取值 | 作用 |
+|---|---|---|
+| `SANSHENG_CDP_DRIVER` | `playwright`（默认）/ `patchright` | patchright 是不发 `Runtime.enable` 的 Playwright 补丁版，API 相同；`browser_runtime.connect` 与独立脚本 `from cdp_driver import sync_playwright` 即可切换。 |
+| `SANSHENG_PATCHRIGHT_LIB` | 目录 | 默认 `~/.local/share/sansheng-distribute/runtime/patchright-1.62.3`（`python3 scripts/cdp_driver.py --install`，`pip --no-deps --target`，不进锁定运行时）。 |
+| `SANSHENG_CDP_ISOLATED` | `1` | patchright 默认在隔离世界执行 evaluate，看不到页面全局；本模块默认改回主世界以保持原脚本语义，设 1 则保留隔离。 |
+| `SANSHENG_HUMAN_INPUT` | `1` | 点击前贝塞尔曲线移动鼠标（缓动+抖动），`human_type` 逐字输入带随机间隔；关闭时直接原生点击 / `insert_text`。 |
+
+- 遮挡核对：`CLICK_TARGET`（elementFromPoint，穿透 shadowRoot）要求中心点命中目标自身或后代，且可见、可用、在视口内；`checked_point` 连续两次观测位置一致才点，`safe_click` 不通过抛 `ClickRefused`，不发送任何点击。`browser_runtime.click_background` 早已使用同一规则。
+- 后台标签里 Playwright `locator.click()` 会因 rAF 暂停超时，继续用 `click_background`（`mouse.click`）。
+- 隔离世界下页面全局不可见；脚本若依赖页面全局，保持默认主世界即可。主世界执行本身只在页面专门诱导时可被识别（rebrowser mainWorldExecution），平时不触发。
+- 2026-11-10 专用 Chrome 实测（后台标签）：playwright runtimeEnableLeak 🔴；patchright 🟢，其余项两者均绿。
+- 切换顺序：先在 lane 空档验证（微博停在发布前；抖音预填核对双封面位并清理暂存），再在一集正式发布上试用并记录，最后才改为常设。回退：去掉环境变量即可。

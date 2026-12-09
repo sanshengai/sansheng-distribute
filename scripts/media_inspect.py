@@ -42,7 +42,7 @@ def inspect(manifest, target_id):
     FFprobe is optional; missing tools, bad files and unclear metadata fail closed.
     This reports observations, not platform compliance or a publication receipt.
     """
-    validate(manifest)
+    validate(manifest, target_id=target_id)
     target = target_of(manifest, target_id)
     if target.get('content_type') != 'video':
         raise PublishError('媒体检查需要视频目标')
