@@ -43,20 +43,24 @@ API 列表成功但为空，只能证明该请求连通；不能据此推断没�
 
 预览可能自动保存并重写同一播放器的 HTML。预览或修正排版后重新 `inspect-media`；指纹变化时先确认原生 ID、媒体类型、源文件对应与还原槽位后的全文均一致，再记录新指纹并重新做视觉检查。不能仅按相同 ID 自动接受新组件，也不能用预览前的正文哈希签发新视觉回执。2026-10-25 技术草稿已完成上述窄屏浏览器观察及同稿独立 API 重验；真实微信手机客户端仍待验收；2026-10-26 已补真实 Write 文章联调副本的回导与同 ID 续跑验收。
 
-已有内置 Write 草稿不可直接再 run 新建。Write 的 `export-publish --existing-draft <实际ID>` 生成显式迁移包后，先 `prepare`，再 `adopt <manifest> --target <id>`。认领只读官方草稿，不需要新增发送授权；核验失败保留同一 ID 和恢复状态，不重新建稿。同账号同一草稿不能被另一交接任务认领。后续 `advance` 仍要求绑定当前版本的实际写入授权。
+## 与 sansheng-write 对接
 
-迁移包绑定旧回执、当前原稿/素材、旧图片身份及预期正文。旧可见占位由 `legacy_anchor` 交给编辑器；读回器只在内存中还原成标准槽位再核对全文，不回写整篇。找不到或不唯一的旧位置、变化的正文/图片/链接先停；注释位置不迁移。已有原生组件先 inspect-media，取得源文件对应证据后补映射再核验，不能重复插入。迁移目前通过离线跨生产端/消费端测试，真实平台未验收。
-
-## 回传 Write
+Write 4.1 起，`write.py handoff --wechat-account <账号别名>` 在文章目录的 `过程记录/publish/` 生成 `wechat-spec.json`。账号别名用本 Skill profile 里的名称。接着封存并检查：
 
 ```sh
-python3 scripts/publish.py --profile /path/profile.json --state-dir /path/state return-write JOB_KEY --article-dir /path/article --write-scripts /path/sansheng-write/scripts
-python3 /path/sansheng-write/scripts/pipeline.py --dir /path/article import-publish --receipt /path/返回的write-receipt.json
+python3 scripts/publish.py seal /path/article/过程记录/publish/wechat-spec.json --output /path/article/过程记录/publish/sealed-manifest.json
+python3 scripts/publish.py check /path/article/过程记录/publish/sealed-manifest.json
 ```
 
-第一步持同一账号锁，重新调用官方读回器；账本曾为 draft_ready 也不能跳过。核对当前封存、原生媒体及视觉证据，再把组件还原为原稿位置，仅在内存中比对 Write 正文。第二步校验文件与证据哈希并更新 Write 发布阶段。旧回执、旧草稿 ID 及原稿保留；每次回传使用独立证据目录，重验不破坏已导入凭证。不要手动改名回执。
+之后按 [交接合同](handoff.md) 走 prepare、authorize、run、advance。正文或素材改过，要让 Write 重新排版并导出，再封存。
 
-已导入外部凭证的文章再次调用 Write `release-to-draft` 只验证同一结果，不调用旧上传器。相同草稿和音频源复用原交接单，保持其哈希。正文、素材或观察证据变化会拒绝成功。回传只代表已核验草稿，不代表已正式发布、群发或完成官网归档；正式文章中视频与双音频的统一 finalize 仍待真实样本适配和验收。
+同一篇文章只建一份公众号草稿。Write 已用内置命令建过草稿时会拒绝导出交接单，此时继续用那份草稿，由作者在编辑器里补音视频，不再从这里新建。
+
+文章目录里的 `publish-manifest.json`（schema 4）是给小红书、微博和 X 改写取材的资料包，不是可执行清单，不能直接交给 `publish.py`。
+
+### 旧版 Write 3.x
+
+`adopt` 认领旧草稿和 `return-write` 回传只支持 Write 3.x 的迁移包与脚本，现行 Write 不需要回传：以本 Skill 账本里的官方读回为准，正式发表后由作者把永久链接交给 `write.py finalize`。
 
 官方参考：
 - https://developers.weixin.qq.com/doc/service/api/material/permanent/api_addmaterial

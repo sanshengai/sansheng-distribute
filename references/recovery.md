@@ -26,7 +26,7 @@ python3 scripts/publish.py --profile /path/profile.json --state-dir /path/state 
 
 - 建稿后读回失败：`resume-job KEY`，只查询。
 - 公众号媒体插入一半：先 inspect-media 与编辑器读回，保存已经完成槽位的真实对应证据，再 `advance`，只补余下槽位。
-- Write 旧稿：使用显式 `export-publish --existing-draft` 及 `adopt`，见 [公众号流程](wechat.md)。不能把旧稿伪造成一次新的未知提交。
+- Write 3.x 旧稿：使用显式 `export-publish --existing-draft` 及 `adopt`，见 [公众号流程](wechat.md)。不能把旧稿伪造成一次新的未知提交。
 - 只有独立查询明确证明 `not_submitted / absence_verified=true` 才允许重试提交；查询异常、空列表、未加载完成均不是该证明。
 
 

@@ -19,4 +19,4 @@
 - `recover-wechat / recover-x / recover-weibo` 对无 ID 的未知提交，用明确候选 ID 经对应平台独立读回后绑定同一任务；不新建、不重发。公众号核对官方草稿，X/微博视频另核对原上传媒体及来源。候选不明或核对失败继续保持未知，见恢复流程。
 - `advance` 仅在公众号草稿已读回、明确待补媒体、补完整网址或视觉检查时继续同一稿，复用当前版本授权；不与只读恢复混用。
 - `adopt` 只读认领 Write 显式导出的旧公众号草稿，锁定同一远端 ID；迁移包禁止新建，旧占位按 `legacy_anchor` 与上下文核对。详见[公众号迁移](wechat.md)。
-- `return-write` 对同一草稿重新读回，生成绑定当前原稿、媒体和观察证据的 Write 凭证；由 Write `import-publish` 消费。重验保留旧证据，不重新建稿；正式文章收尾仍须另验。
+- `return-write`（仅 Write 3.x，现行版本见 [公众号对接](wechat.md#与-sansheng-write-对接)）对同一草稿重新读回，生成绑定当前原稿、媒体和观察证据的 Write 凭证；由 Write `import-publish` 消费。重验保留旧证据，不重新建稿；正式文章收尾仍须另验。
