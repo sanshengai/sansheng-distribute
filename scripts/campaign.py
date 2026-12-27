@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from publish_core import HEX, PublishError, Store, batch_preflight_hash_cache, digest, preflight, read_json, run, target_of, validate, write_json
+from publish_core import require_online_target, HEX, PublishError, Store, batch_preflight_hash_cache, digest, preflight, read_json, run, target_of, validate, write_json
 
 FINISHED = {"draft_ready", "prefill_ready", "published", "broadcasted"}
 
@@ -46,7 +46,7 @@ def preflight_campaign(manifest_path, profile, target_ids=None):
         for ident in selected:
             target = target_of(manifest, ident)
             row = {"target_id": ident, "platform": target["platform"],
-                   "account": target["account"], "endpoint": target["endpoint"]}
+                   "account": target.get("account"), "endpoint": target["endpoint"]}
             try:
                 preflight(manifest, ident, profile)
                 row.update(local_ready=True)
@@ -161,6 +161,8 @@ def prepare_campaign(manifest_path, store, target_ids=None):
     manifest = read_json(manifest_path)
     validate(manifest)
     selected = _select([t["id"] for t in manifest["targets"]], target_ids)
+    for ident in selected:
+        require_online_target(target_of(manifest, ident))
     campaign_id = digest({"manifest": manifest, "target_ids": selected})
     definition = {"schema_version": 1, "manifest": manifest, "target_ids": selected}
     path = _path(store, campaign_id)

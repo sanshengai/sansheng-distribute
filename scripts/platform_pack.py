@@ -34,7 +34,8 @@ def build_pack(manifest, target_id, profile=None, *, check_files=True):
     target = target_of(manifest, target_id)
     platform = target['platform']
     if platform not in SOCIAL: raise PublishError('公众号请使用专用适配器')
-    if target['endpoint'] not in {'draft', 'prefill', 'publish'}: raise PublishError('社交平台终点不支持')
+    offline = platform == 'xiaohongshu' and target['endpoint'] == 'offline'
+    if not offline and target['endpoint'] not in {'draft', 'prefill', 'publish'}: raise PublishError('社交平台终点不支持')
     if platform == 'xiaohongshu' and target['endpoint'] == 'publish': raise PublishError('小红书最终点击须由作者完成')
     fields = {name: _text(target.get(name, ''), name) for name in ('title', 'text', 'description')}
     tags = target.get('tags', [])
@@ -66,11 +67,14 @@ def build_pack(manifest, target_id, profile=None, *, check_files=True):
     link_text='\n'.join((x.get('label','')+'：' if x.get('label') else '')+x['url'] for x in links)
     composed='\n\n'.join(x for x in (body,tag_text,link_text) if x)
     pack=dict(schema_version=1,manifest_digest=digest(manifest),target_id=target_id,platform=platform,
-              account=target['account'],content_type=target['content_type'],endpoint=target['endpoint'],
+              account=target.get('account'),content_type=target['content_type'],endpoint=target['endpoint'],
               fields={**fields,'tags':tags,'links':links,'composed_text':composed},assets=selected,
               cover_asset_id=cover,subtitle_asset_ids=subtitles,platform_metadata=metadata,
               document=next((dict(x) for x in manifest.get('documents',[]) if x['id']==target.get('document_id')),None),
               original_target=dict(target),checks=list(CHECKS[platform]),warnings=[])
+    if offline:
+        pack.pop('account')
+        pack['checks'] = ['仅本地交付，核对图序、文字、旧入口、权利与实际声明']
     policies=(profile or {}).get('platform_policies',{})
     if not isinstance(policies,dict): raise PublishError('platform_policies 必须为对象')
     policy=policies.get(platform,{})
@@ -100,7 +104,7 @@ def build_pack(manifest, target_id, profile=None, *, check_files=True):
         if key in policy and type(policy[key])!=bool: raise PublishError(f'{key} 必须为布尔值')
     if policy.get('require_cover') and not cover: raise PublishError('平台要求封面')
     if policy.get('require_subtitles') and not subtitles: raise PublishError('平台要求字幕')
-    if not policy: pack['warnings'].append('未配置账号实测规格；执行前由 Agent 核对当前页面限制，不预设通用上限')
+    if not policy and not offline: pack['warnings'].append('未配置账号实测规格；执行前由 Agent 核对当前页面限制，不预设通用上限')
     if fields['text'] and fields['description'] and fields['text']!=fields['description']:
         pack['warnings'].append('text 与 description 不同：各自保留，执行时按平台字段映射，禁止丢弃描述')
     if subtitles: pack['checks'].append('全部字幕必须独立确认上传或明确退回生产端；不得声称无字幕的成片已包含字幕')

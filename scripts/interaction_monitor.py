@@ -11,7 +11,7 @@ from pathlib import Path
 import stat
 import uuid
 
-from publish_core import PublishError, digest, write_json
+from publish_core import require_online_target, PublishError, digest, write_json
 from youtube_comments_candidate import _private_dir
 
 ACTIVE = {'running', 'sleeping'}
@@ -111,6 +111,7 @@ class Monitor:
     def __init__(self, root, platform, account, channel, *, interval, cycles, clock=None):
         if type(interval) is not int or interval < 300 or type(cycles) is not int or cycles < 0:
             raise PublishError('巡检间隔或轮数无效')
+        require_online_target({'platform':platform})
         self.root, self.lock_path, self.path = _paths(root, platform, account, channel)
         self.identity = dict(platform=platform, account=account, channel_id=channel)
         self.interval, self.cycles = interval, cycles

@@ -142,7 +142,7 @@ python3 setup.py --doctor
 | 微博 | 当前 Agent 操作已登录浏览器 | 不操作微博 | `python3 setup.py --init --platform weibo` |
 | 抖音 | 视频素材、创作后台和 Agent 浏览器工具 | 不上传抖音视频 | `python3 setup.py --init --platform douyin` |
 | B 站 | 视频素材、创作中心和 Agent 浏览器工具；可选固定CLI | 不上传 B 站视频 | `python3 setup.py --init --platform bilibili` |
-| 小红书 | 图文/视频、浏览器；作者最终点击 | 不操作小红书 | `python3 setup.py --init --platform xiaohongshu` |
+| 小红书 | [离线图文与视频取稿](references/xhs-offline.md)无需账号。另可按授权准备浏览器草稿 | 不操作小红书 | 手动取稿用 `xhs-export`，仅在线模式才需设置账号 |
 | 微信视频号 | 视频素材、视频号助手和 Agent 浏览器工具 | 不上传视频号视频 | `python3 setup.py --init --platform wechat_channels` |
 | 腾讯视频 | 视频素材、独立创作后台和 Agent 浏览器工具 | 不上传腾讯视频 | `python3 setup.py --init --platform tencent_video` |
 

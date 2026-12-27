@@ -17,6 +17,21 @@ class EnvironmentError(ValueError):
     pass
 
 
+def offline_only(platform):
+    """Per-user local switch, independent of account profiles and job state."""
+    if platform != 'xiaohongshu':
+        return False
+    path = Path.home()/'.config'/'sansheng-distribute'/'preferences.json'
+    if not path.exists():
+        return False
+    try:
+        value = json.loads(path.read_text(encoding='utf-8-sig'))
+        flag = value.get('xiaohongshu_offline_only', False)
+        return flag if type(flag) is bool else True
+    except (AttributeError, OSError, ValueError):
+        return True
+
+
 def _path(value, base=None):
     value = str(value).replace('${SKILL_ROOT}', str(SKILL_ROOT))
     path = Path(value).expanduser()
@@ -148,7 +163,7 @@ def _selected(profile):
     for trial in profile.get('acceptance_runs', []) + profile.get('first_publication_runs', []):
         if isinstance(trial, dict) and trial.get('platform'):
             selected.add(trial['platform'])
-    return sorted(selected)
+    return sorted(p for p in selected if not offline_only(p))
 
 
 def _credential_status(account, env):
@@ -253,6 +268,8 @@ def initialize(path, *, platforms=(), account='main', write_scripts=None, env_fi
         raise EnvironmentError('配置已存在；保留原文件和账本，拒绝覆盖。修改前请显式编辑选中配置')
     if not account or not account.strip():
         raise EnvironmentError('账号别名不能为空')
+    if any(offline_only(p) for p in platforms):
+        raise EnvironmentError('已选本地取稿，请移除小红书账号配置目标')
     if set(platforms) - set(PLATFORMS):
         raise EnvironmentError('存在不支持的平台名称')
     if (not isinstance(browser_engines, (list, tuple)) or any(p not in {'x', 'weibo', 'douyin'} or p not in platforms for p in browser_engines)):

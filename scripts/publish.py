@@ -14,6 +14,16 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     p = sub.add_parser("seal", help="锁定源文件哈希及已指定的媒体位置；不代表作者授权")
     p.add_argument("spec"); p.add_argument("--output", required=True)
+    p = sub.add_parser("xhs-export", help="只生成本地取稿包，不建任务、不读账号")
+    p.add_argument("manifest")
+    p.add_argument("--target", required=True)
+    p.add_argument("--root", required=True)
+    p.add_argument("--number", type=int)
+    p.add_argument("--topic")
+    p.add_argument("--reviewed", action="store_true", help="已人工检查媒体中的旧入口、事实、隐私和授权")
+    p = sub.add_parser("xhs-receipt", help="记录作者提供的作品编号，不查询平台")
+    p.add_argument("package")
+    p.add_argument("--work-id", required=True)
     p = sub.add_parser("check"); p.add_argument("manifest"); p.add_argument("--target")
     p = sub.add_parser('media-inspect', help='只读检查封存视频的实际尺寸、时长和大小；不连接平台')
     p.add_argument('manifest'); p.add_argument('--target', required=True)
@@ -73,7 +83,7 @@ def main():
     args = parser.parse_args()
     store = None
     try:
-        if args.action not in {"seal", "check", "media-inspect"}:
+        if args.action not in {"seal", "check", "media-inspect", "xhs-export", "xhs-receipt"}:
             # This read-only query never opens a ledger; don't require choosing
             # between legacy and new state directories merely to view guidance.
             state_hint = (args.state_dir or ".") if args.action == "platform-guide" else args.state_dir
@@ -82,7 +92,14 @@ def main():
                     and not paths['profile_exists']):
                 raise EnvironmentError('明确指定的配置文件不存在或不是普通文件')
             args.profile, args.state_dir = paths["profile"], paths["state_dir"]
-        if args.action == "seal":
+        if args.action == "xhs-export":
+            from xhs_export import export_note
+            result = export_note(read_json(args.manifest), args.target, args.root, number=args.number,
+                                 topic=args.topic, reviewed=args.reviewed)
+        elif args.action == "xhs-receipt":
+            from xhs_export import receipt
+            result = receipt(args.package, args.work_id)
+        elif args.action == "seal":
             value = seal(args.spec, args.output)
             result = {"manifest": str(Path(args.output).resolve()), **validate(value)}
         elif args.action == "check":
@@ -177,7 +194,7 @@ def main():
         ok = args.action != 'batch-preflight' or result['all_local_checks_passed']
         print(json.dumps({"ok": ok, "result": result}, ensure_ascii=False, indent=2))
         return 0 if ok else 2
-    except (PublishError, EnvironmentError) as exc:
+    except (ValueError, OSError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2
     finally:

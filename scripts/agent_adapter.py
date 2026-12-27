@@ -10,7 +10,7 @@ import secrets
 import sys
 import time
 
-from publish_core import PublishError, digest, file_hash, now, read_json, write_json
+from publish_core import require_online_target, PublishError, digest, file_hash, now, read_json, write_json
 
 
 def paths(request_path):
@@ -21,6 +21,7 @@ def paths(request_path):
 def inspect(request_path):
     root,task_path,reply_path,lease_path=paths(request_path)
     task=read_json(task_path)
+    require_online_target(task.get('request',{}).get('target',{}))
     if task.get('status')!='active':
         raise PublishError('浏览器接力已结束；不可继续远端写入')
     with lease_path.open('a') as lock:
@@ -75,6 +76,7 @@ def dispatch(request_path,action,*,timeout=1800):
     root,task_path,reply_path,lease_path=paths(request_path)
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     request=read_json(request_path)
+    require_online_target(request['target'])
     manifest=read_json(request['manifest_path'])
     if digest(manifest)!=request['manifest_digest']:
         raise PublishError('浏览器接力快照指纹不符')

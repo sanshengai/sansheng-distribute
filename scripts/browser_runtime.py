@@ -13,8 +13,8 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
-from environment import load_profile
-from publish_core import PublishError
+from environment import load_profile, offline_only
+from publish_core import PublishError, require_online_target
 from chrome_background_guard import keep_chrome_in_background
 
 ORIGINS = {
@@ -203,6 +203,7 @@ def select_page(connection, platform, *, target_id=None, path=None, anchor=False
     (no input happens there). Several identical same-context home tabs (e.g. one
     left by another executor) are then interchangeable; take the first instead
     of failing. Editors and readbacks never use this."""
+    require_online_target({'platform':platform})
     matches = []
     for context in connection.contexts:
         for page in context.pages:
@@ -235,6 +236,7 @@ def home_anchor(connection, platform, *, url, path, wait_s=20, sleep=time.sleep)
     before touching the platform. A missing anchor is not a platform state: open
     exactly one background, unfocused target at ``url`` and select it. A missing
     tab after reopening still fails; no existing tab is navigated or activated."""
+    require_online_target({'platform':platform})
     origins = ORIGINS.get(platform, set())
     def matches():
         return [p for c in connection.contexts for p in c.pages
@@ -354,13 +356,13 @@ def click_background(page, node, *, before_input=None):
 
 def inspect(profile):
     with connect(profile) as connection:
-        counts = {p:0 for p in ORIGINS}
+        counts = {p:0 for p in ORIGINS if not offline_only(p)}
         for context in connection.contexts:
             for page in context.pages:
                 parts = urlsplit(page.url)
                 origin = f'{parts.scheme}://{parts.netloc}'
                 for platform, origins in ORIGINS.items():
-                    if origin in origins:
+                    if platform in counts and origin in origins:
                         counts[platform] += 1
         return dict(ok=True, dedicated_profile_verified=True, platform_page_counts=counts,
                     browser_restarted=False, writes=False)

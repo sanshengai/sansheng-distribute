@@ -23,7 +23,8 @@ def selected(profile):
         modules = list(profile.get('adapters', {}))
     if not isinstance(modules, list) or any(not isinstance(p, str) for p in modules):
         raise PublishError('configured_modules 必须是平台名称列表')
-    return sorted(set(modules) & BROWSER_PLATFORMS)
+    from environment import offline_only
+    return sorted(p for p in set(modules) & BROWSER_PLATFORMS if not offline_only(p))
 
 
 def directory(profile, explicit=None):

@@ -75,7 +75,9 @@ python3 '<skill-root>/setup.py' --profile '/private/directory/profile.json' --do
 
 ## 可选浏览器运行环境
 
-选择 X、微博、抖音、视频号或小红书后，可用同一个入口准备固定版浏览器依赖：
+[小红书离线取稿](xhs-offline.md)无需设置账号或浏览器，开启本地偏好后不为该平台初始化。
+
+在线模式选择 X、微博、抖音、视频号或小红书后，可用同一个入口准备固定版浏览器依赖：
 
 ```sh
 python3 '<skill-root>/setup.py' --profile '/private/directory/profile.json' --prepare-runtime

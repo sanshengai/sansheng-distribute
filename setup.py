@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'scripts'))
-from environment import (EnvironmentError, PLATFORMS, doctor, initialize, resolve_paths)
+from environment import (EnvironmentError, PLATFORMS, doctor, initialize, resolve_paths, offline_only)
 from publish_core import PublishError
 
 
@@ -90,6 +90,8 @@ def main(argv=None):
                           'hint': '非交互请用 --init；可重复 --platform 选择模块。不会覆盖已有配置。'}
             else:
                 platforms = list(args.platform)
+                if any(offline_only(platform) for platform in platforms):
+                    raise EnvironmentError('已选本地取稿，请用 xhs-export，无需配置账号')
                 identities = {}
                 for item in args.public_identity:
                     platform, separator, identity = item.partition('=')
@@ -110,6 +112,8 @@ def main(argv=None):
                         'alipay': '支付宝生活号视频交接；使用 Agent 浏览器，自动投稿尚未验收',
                     }
                     for platform in PLATFORMS:
+                        if offline_only(platform):
+                            continue
                         if platform not in platforms and input(f'{descriptions[platform]}，配置吗？[y/N] ').strip().lower() in ('y', 'yes', '是'):
                             platforms.append(platform)
                     if platforms:

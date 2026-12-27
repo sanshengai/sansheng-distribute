@@ -24,6 +24,12 @@ class PublishError(ValueError):
     pass
 
 
+def require_online_target(target):
+    from environment import offline_only
+    if target.get("endpoint") == "offline" or offline_only(target.get("platform")):
+        raise PublishError("仅允许本地取稿，请用 xhs-export，不创建在线任务")
+
+
 PLATFORMS = {
     "wechat": {"article"},
     "x": {"text", "images", "video", "article"},
@@ -230,7 +236,13 @@ def validate(manifest, *, sealing=False, target_id=None):
             if p.stat().st_size == 0:
                 raise PublishError(f"空文件：{row['path']}")
             if sealing:
-                row["sha256"] = file_hash(p)
+                actual = file_hash(p)
+                if (row.get("sha256") and row["sha256"] != actual and
+                        any(t.get("endpoint") == "offline" and isinstance(t.get('asset_ids'),list)
+                            and row["id"] in t["asset_ids"]
+                            for t in targets.values())):
+                    raise PublishError("离线交接后素材已变化，请重新核对")
+                row["sha256"] = actual
             elif file_hash(p) != row["sha256"]:
                 raise PublishError(f"源文件已改变：{row['path']}")
     for row in assets.values():
@@ -249,12 +261,17 @@ def validate(manifest, *, sealing=False, target_id=None):
         platform = row.get("platform")
         if platform not in PLATFORMS or row.get("content_type") not in PLATFORMS[platform]:
             raise PublishError(f"平台/内容类型不支持：{row['id']}")
-        _identifier(row.get("account"), "account")
-        if row.get("endpoint") not in {"draft", "prefill", "publish", "broadcast"}:
+        offline = platform == "xiaohongshu" and row.get("endpoint") == "offline"
+        if offline:
+            if "account" in row:
+                raise PublishError("离线取稿不绑定账号")
+        else:
+            _identifier(row.get("account"), "account")
+        if not offline and row.get("endpoint") not in {"draft", "prefill", "publish", "broadcast"}:
             raise PublishError(f"非法终点：{row['id']}")
         if row["endpoint"] == "broadcast" and platform != "wechat":
             raise PublishError("broadcast 只适用于公众号，不能与发表混用")
-        if platform == "xiaohongshu" and row["endpoint"] not in {"prefill", "draft"}:
+        if platform == "xiaohongshu" and row["endpoint"] not in {"prefill", "draft", "offline"}:
             raise PublishError("小红书最终点击须由作者完成")
         if platform in {"youtube", "alipay"}:
             metadata = row.get("platform_metadata", {})
@@ -444,6 +461,7 @@ class Store:
     def prepare(self, manifest, ident):
         report = validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
+        require_online_target(target)
         key = self.key(manifest, target)
         with self.tx():
             self.db.execute("INSERT OR IGNORE INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?)",
@@ -959,6 +977,7 @@ class Store:
     def begin(self, manifest, ident, *, continuing=False, profile=None):
         validate(manifest, target_id=ident)
         target = target_of(manifest, ident)
+        require_online_target(target)
         if target.get('existing_draft') and not continuing:
             raise PublishError('已绑定旧草稿，必须 adopt 只读认领，不能新建')
         key = self.key(manifest, target)
@@ -1119,6 +1138,7 @@ def _first_publication_trial(profile, target, manifest):
 
 
 def adapter_config(profile, target, *, readonly=False, manifest=None):
+    require_online_target(target)
     account = profile.get("accounts", {}).get(target["account"], {})
     if target["platform"] not in account.get("platforms", []):
         raise PublishError("账号配置没有声明目标平台")
@@ -1412,6 +1432,7 @@ def run(manifest_path, ident, profile, store, *, resume=False, advance=False, ad
     if not resume:
         validate(manifest, target_id=ident)
     target = target_of(manifest, ident)
+    require_online_target(target)
     if youtube_bundle:
         key = store.key(manifest, target)
         bundle = store.db.execute('SELECT manifest_digest FROM youtube_bundles WHERE parent_key=?', (key,)).fetchone()

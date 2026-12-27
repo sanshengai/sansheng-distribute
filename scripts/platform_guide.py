@@ -61,7 +61,9 @@ def _policy(value):
 def platform_guide(platform, profile=None):
     if platform not in PLATFORMS:
         raise PublishError('未知平台')
-    if profile is None:
+    from environment import offline_only
+    local = offline_only(platform)
+    if profile is None or local:
         profile = {}
     if not isinstance(profile, dict):
         raise PublishError('配置必须为对象')
@@ -84,7 +86,7 @@ def platform_guide(platform, profile=None):
         'accepted_content_types': sorted(PLATFORMS[platform]),
         'local_pack_available': platform in SOCIAL,
         'wechat_article_guidance': platform == 'wechat',
-        'checks': list(CHECKS.get(platform, ['公众号草稿、媒体插入及正式发表是不同终点；按公众号流程核对'])),
+        'checks': ['仅使用 xhs-export 本地取稿，不接入平台或账号'] if local else list(CHECKS.get(platform, ['公众号草稿、媒体插入及正式发表是不同终点；按公众号流程核对'])),
         'configured_policy': policy,
         'configured_policy_redacted': policy_redacted,
         'adapter_enabled_config': enabled,
