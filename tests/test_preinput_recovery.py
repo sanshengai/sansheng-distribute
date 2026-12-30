@@ -38,7 +38,11 @@ class PreinputTests(unittest.TestCase):
   import browser_runtime,contextlib,types
   chromium=MagicMock();browser=chromium.connect_over_cdp.return_value
   manager=MagicMock();manager.__enter__.return_value.chromium=chromium
-  profile={'browser_runtime':{'cdp_url':'http://127.0.0.1:9333'},'browser_profile':'/tmp/dedicated'}
+  # /tmp is a symlink on macOS. Exercise the actual canonical profile gate.
+  tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+  root=Path(tmp.name).resolve();dedicated=root/'dedicated';dedicated.mkdir()
+  self.enterContext(patch.object(browser_runtime,'LOCKS',root/'locks'))
+  profile={'browser_runtime':{'cdp_url':'http://127.0.0.1:9333'},'browser_profile':str(dedicated)}
   with patch.dict(sys.modules,{'playwright.sync_api':types.SimpleNamespace(sync_playwright=lambda:manager)}),patch.object(browser_runtime,'assert_profile') as binding:
    with browser_runtime.connect(profile):pass
    chromium.connect_over_cdp.assert_called_once_with('http://127.0.0.1:9333',timeout=15000,no_defaults=True,is_local=True)

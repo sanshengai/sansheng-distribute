@@ -150,6 +150,12 @@ python3 setup.py --doctor
 
 新配置使用 `SANSHENG_DISTRIBUTE_PROFILE` / `SANSHENG_DISTRIBUTE_STATE`，兼容旧变量和原账本。秘密仅放环境变量或私有 env 文件，样例见 [.env.example](.env.example)；程序不会自动载入仓根 `.env`。新旧账本同时存在时必须显式选择，不能自动迁移。详见[安装与私有配置](references/setup.md)。
 
+### 可选的 macOS 无头浏览器
+
+默认模式 `attach_only` 只连接已打开的专用 Chrome。若希望任务自行启停浏览器，在所选配置中将 `browser_runtime.launch_mode` 设为 `attach_or_headless`，或为这次运行设置环境变量 `SANSHENG_BROWSER_LAUNCH_MODE=attach_or_headless`。环境变量优先。
+
+请先安装 Google Chrome，并将 `browser_profile` 设为已有专用目录的真实绝对路径。请勿使用符号链接或日常 Chrome 目录。按需模式可省略 `cdp_url`，优先复用匹配的实例。只有本次启动的无头实例会在连接结束后关闭。需要手动登录或跨连接保留编辑页时，请先打开专用浏览器并使用默认模式。
+
 ## 更新与开发
 
 贡献代码前启用脱敏提交检查：`git config core.hooksPath .githooks`。不要提交账号配置、浏览器数据或真实稿件回执。
@@ -188,6 +194,8 @@ Register the repository with your agent's Skill installation mechanism, or use t
 All optional platform modules start disabled. Use interactive `python3 setup.py` or choose a module with `--init --platform wechat` (or `x`, `weibo`, `douyin`, `bilibili`, `xiaohongshu`, `tencent_video`, `wechat_channels`). Initialization refuses to overwrite an existing profile and does not grant publishing permissions. Existing users edit their selected profile explicitly; do not create a fresh ledger to add a platform.
 
 `--show-profile` reveals selected paths only. `--doctor` checks local requirements for selected modules only; it makes no API requests. Use `SANSHENG_DISTRIBUTE_PROFILE` and `SANSHENG_DISTRIBUTE_STATE` for explicit paths. Legacy configuration is preserved; ambiguous old/new ledgers require an explicit choice. Secrets belong in the environment or a private env file, never in a publishing package or Git.
+
+On macOS, set `SANSHENG_BROWSER_LAUNCH_MODE=attach_or_headless` to reuse a matching Chrome instance or start Chrome headlessly. Set `browser_profile` to the canonical absolute path of an existing dedicated directory. The runtime closes only instances it starts. Keep the default `attach_only` mode for manual login or an editor that must stay open.
 
 See [setup](references/setup.md), [handoff](references/handoff.md), [campaigns](references/campaign.md), [recovery](references/recovery.md) and [acceptance](references/acceptance.md). Reference documentation is primarily Chinese. Update a clone with `git pull`; release notes are in [CHANGELOG](CHANGELOG.md).
 

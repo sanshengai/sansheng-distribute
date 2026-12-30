@@ -18,7 +18,7 @@ from publish_core import PublishError
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
 
     def test_no_browser_platform_never_installs_or_probes(self):
         for profile in ({}, {'configured_modules':[]}, {'configured_modules':['wechat','bilibili']}):

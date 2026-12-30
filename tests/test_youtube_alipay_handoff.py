@@ -137,9 +137,12 @@ class VideoHandoffTests(unittest.TestCase):
     def test_setup_interactive_uses_pty_and_keeps_platforms_inactive(self):
         profile = self.root / 'interactive.json'
         master, slave = pty.openpty()
+        # The scripted answers cover every platform. A user preference can
+        # hide an unrelated prompt and shift all following answers by one.
         proc = subprocess.Popen([sys.executable, str(ROOT / 'setup.py'), '--profile', str(profile),
                                  '--state-dir', str(self.root / 'state')], stdin=slave,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                 env=dict(os.environ, HOME=str(self.root)),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         os.close(slave)
         try:
             answers = [('y' if p in {'youtube', 'alipay'} else 'n') for p in PLATFORMS]
